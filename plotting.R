@@ -28,13 +28,13 @@ library(viridis)
 # -----------------------------------------------------------------------------
 
 UV_RDS_FILE <- paste0(
-  "/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/post-fire-stream-water-quality-ml/USGS_uv_all_sites.rds"
+  "/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/USGS_uv_all_sites.rds"
 )
 
 # This CSV should contain:
 # site_no, site_name, state_cd, lat, and lon
 SITE_METADATA_FILE <- paste0(
-  "/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/post-fire-stream-water-quality-ml/USGS_sites_eligible_for_download.csv"
+  "/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/site_meta/USGS_sites_eligible_for_download.csv"
 )
 
 OUTPUT_FILE <- paste0(
@@ -132,9 +132,9 @@ site_water_quality <- uv_all %>%
       NA_real_
     ),
     
-    mean_do_mg_l = if_else(
+    sd_do_mg_l = if_else(
       n_do > 0,
-      mean(DO_Inst, na.rm = TRUE),
+      sd(DO_Inst, na.rm = TRUE),
       NA_real_
     ),
     
@@ -203,7 +203,7 @@ map_sites <- site_water_quality %>%
     !is.na(lon),
     !is.na(lat),
     !is.na(mean_temp_c),
-    !is.na(mean_do_mg_l)
+    !is.na(sd_do_mg_l)
   )
 
 message(
@@ -266,7 +266,7 @@ mean_temp_do_map <- ggplot() +
       x = lon,
       y = lat,
       color = mean_temp_c,
-      size = mean_do_mg_l
+      size = sd_do_mg_l
     ),
     alpha = 0.8
   ) +
@@ -281,7 +281,7 @@ mean_temp_do_map <- ggplot() +
   
   scale_size_continuous(
     name = expression(
-      "DO (mg L"^{-1} * ")"
+      "DO var. (mg L"^{-1} * ")"
     ),
     range = c(2, 8)
   ) +
@@ -304,7 +304,7 @@ mean_temp_do_map <- ggplot() +
     title = "Mean water temp. and DO at USGS gages",
     subtitle = paste0(
       "Point color represents mean temp.; ",
-      "point size represents mean DO; n = ",
+      "point size represents DO sd; n = ",
       nrow(map_sites),
       " sites"
     ),
@@ -321,7 +321,7 @@ print(mean_temp_do_map)
 # -----------------------------------------------------------------------------
 
 ggsave(
-  filename = "mean_temp_do_map.png",
+  filename = "mean_temp_do_var_map.png",
   plot = mean_temp_do_map,
   width = 10,
   height = 7,

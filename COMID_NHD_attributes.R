@@ -3,87 +3,6 @@ library(dplyr)
 library(purrr)
 library(nhdplusTools)
 
-# source for land cover https://www.usgs.gov/national-hydrography/nhd-watershed-tool
-
-sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/USGS_sites_eligible_for_download.csv")
-
-sites <- sites %>%
-  mutate(
-    COMID = map_int(site_no, \(x)
-                    discover_nhdplus_id(
-                      nldi_feature = list(
-                        featureSource = "nwissite",
-                        featureID = paste0("USGS-", x)
-                      )
-                    ))
-  )
-
-
-inputDir <- "/Users/kellyloria/Documents/UNR/Course work/Fall2020Projects/NHD_Tools/NHD_AttributeFiles"
-
-
-# =============================================================================
-# Retrieve COMIDs
-# =============================================================================
-
-# First try direct NLDI lookup using the USGS gage ID
-dat <- sites %>%
-  mutate(
-    COMID_nwis = map_chr(
-      site_no,
-      get_comid_from_nwis
-    )
-  )
-
-
-# Use coordinates when the direct USGS lookup does not return a COMID
-dat <- dat %>%
-  mutate(
-    COMID_coordinates = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates
-    ),
-    COMID = coalesce(
-      COMID_nwis,
-      COMID_coordinates
-    )
-  )
-
-
-# Examine COMID lookup success
-dat %>%
-  count(
-    comid_found = !is.na(COMID)
-  )
-
-
-# Review sites that did not receive a COMID
-sites_without_comid <- sites %>%
-  filter(is.na(COMID)) 
-
-print(sites_without_comid)
-
-
-
-# Use coordinates when the direct USGS lookup does not return a COMID
-dat_WCI <- sites_without_comid %>%
-  mutate(
-    COMID_nwis = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates),
-    COMID_coordinates = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates
-    ))
-
-
-all_dat <- rbind(dat, dat_WCI)
-
-all_dat <- all_dat %>%
-  mutate(
-    COMID = coalesce(COMID_nwis, COMID_coordinates),
-    COMID = as.character(COMID)
-  )
 
 # =============================================================================
 # Helper functions
@@ -231,6 +150,89 @@ get_comid_from_coordinates <- function(lon, lat) {
   
   as.character(result[[1]])
 }
+
+# =============================================================================
+
+
+sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/site_meta/USGS_uv_summary.csv")
+
+sites <- sites %>%
+  mutate(
+    COMID = map_int(site_no, \(x)
+                    discover_nhdplus_id(
+                      nldi_feature = list(
+                        featureSource = "nwissite",
+                        featureID = paste0("USGS-", x)
+                      )
+                    ))
+  )
+
+
+inputDir <- "/Users/kellyloria/Documents/UNR/Course work/Fall2020Projects/NHD_Tools/NHD_AttributeFiles"
+
+
+# =============================================================================
+# Retrieve COMIDs
+# =============================================================================
+
+# First try direct NLDI lookup using the USGS gage ID
+dat <- sites %>%
+  mutate(
+    COMID_nwis = map_chr(
+      site_no,
+      get_comid_from_nwis
+    )
+  )
+
+
+# Use coordinates when the direct USGS lookup does not return a COMID
+dat <- dat %>%
+  mutate(
+    COMID_coordinates = pmap_chr(
+      list(lon, lat),
+      get_comid_from_coordinates
+    ),
+    COMID = coalesce(
+      COMID_nwis,
+      COMID_coordinates
+    )
+  )
+
+
+# Examine COMID lookup success
+dat %>%
+  count(
+    comid_found = !is.na(COMID)
+  )
+
+
+# Review sites that did not receive a COMID
+sites_without_comid <- sites %>%
+  filter(is.na(COMID)) 
+
+print(sites_without_comid)
+
+
+
+# Use coordinates when the direct USGS lookup does not return a COMID
+dat_WCI <- sites_without_comid %>%
+  mutate(
+    COMID_nwis = pmap_chr(
+      list(lon, lat),
+      get_comid_from_coordinates),
+    COMID_coordinates = pmap_chr(
+      list(lon, lat),
+      get_comid_from_coordinates
+    ))
+
+
+all_dat <- rbind(dat, dat_WCI)
+
+all_dat <- all_dat %>%
+  mutate(
+    COMID = coalesce(COMID_nwis, COMID_coordinates),
+    COMID = as.character(COMID)
+  )
 
 
 library(tidyverse)
@@ -486,49 +488,23 @@ road_raw <- read.csv(
   file.path(inputDir, "ROAD_DENS_CAT_CONUS.txt"),
   check.names = FALSE,
   stringsAsFactors = FALSE
-)
+) %>%
+  select(-1)
 
-# Inspect the fields if needed
-names(road_raw)
+names(road_attributes)
+dim(road_attributes)
+head(road_attributes)
 
 road_attributes <- road_raw %>%
-  mutate(
-    COMID = as.character(COMID)
-  ) %>%
+  mutate(COMID = as.character(COMID)) %>%
   select(
     COMID,
-    matches(
-      "ROAD|DENS",
-      ignore.case = TRUE
-    )
+    starts_with("CAT_S"),
+    CAT_TOTAL_ROAD_DENS
   ) %>%
   rename_with(
     ~ paste0("road_", .x),
     -COMID
-  ) %>%
-  distinct(COMID, .keep_all = TRUE)
-
-
-# Road density ---------------------------------------------------------------
-
-road_raw <- read.csv(
-  file.path(inputDir, "ROAD_DENS_CAT_CONUS.txt"),
-  check.names = FALSE,
-  stringsAsFactors = FALSE
-)
-
-# Remove columns with blank or NA names
-road_raw <- road_raw[
-  ,
-  !is.na(names(road_raw)) & names(road_raw) != "",
-  drop = FALSE
-]
-
-road_attributes <- road_raw %>%
-  transmute(
-    COMID = as.character(COMID),
-    road_density_total =
-      as.numeric(CAT_TOTAL_ROAD_DENS)
   ) %>%
   distinct(COMID, .keep_all = TRUE)
 
@@ -597,7 +573,7 @@ print(
 )
 
 
-  # =============================================================================
+# =============================================================================
 # Identify representative fields for match diagnostics
 # =============================================================================
 
@@ -760,9 +736,13 @@ all_dat_attributes <- all_dat_attributes %>%
       upstream_nodata_pct
   )
 
-### quick plot 
 
 library(tidyverse)
+library(ggrepel)
+
+# =============================================================================
+# Variables used in the land-cover PCA
+# =============================================================================
 
 landcover_vars <- c(
   "upstream_open_water_pct",
@@ -775,72 +755,483 @@ landcover_vars <- c(
   "upstream_wetland_pct"
 )
 
+# =============================================================================
+# Prepare PCA data
+# =============================================================================
+
 landcover_pca_data <- all_dat_attributes %>%
-  select(site_no, site_name, all_of(landcover_vars)) %>%
-  drop_na()
+  select(
+    site_no,
+    site_name,
+    state_cd,
+    lat,
+    all_of(landcover_vars)
+  ) %>%
+  mutate(
+    site_no = as.character(site_no),
+    state_cd = as.factor(state_cd),
+    lat = as.numeric(lat)
+  ) %>%
+  # Remove rows only when PCA inputs are missing.
+  # Latitude or state metadata do not determine whether a site enters the PCA.
+  filter(
+    if_all(
+      all_of(landcover_vars),
+      ~ !is.na(.x)
+    )
+  )
+
+# Confirm that all PCA variables are numeric
+non_numeric_vars <- landcover_pca_data %>%
+  select(all_of(landcover_vars)) %>%
+  select(where(~ !is.numeric(.x))) %>%
+  names()
+
+if (length(non_numeric_vars) > 0) {
+  stop(
+    "These PCA variables are not numeric: ",
+    paste(non_numeric_vars, collapse = ", ")
+  )
+}
+
+# Check for variables with no variation.
+# prcomp() cannot scale variables with a standard deviation of zero.
+zero_variance_vars <- landcover_pca_data %>%
+  summarise(
+    across(
+      all_of(landcover_vars),
+      ~ sd(.x, na.rm = TRUE)
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "sd"
+  ) %>%
+  filter(is.na(sd) | sd == 0) %>%
+  pull(variable)
+
+if (length(zero_variance_vars) > 0) {
+  stop(
+    "These PCA variables have zero variance and must be removed: ",
+    paste(zero_variance_vars, collapse = ", ")
+  )
+}
+
+# =============================================================================
+# Run centered and scaled PCA
+# =============================================================================
 
 landcover_pca <- prcomp(
   landcover_pca_data %>%
-    select(-site_no, -site_name),
-  center = TRUE,
-  scale. = TRUE
-)
-
-
-library(tidyverse)
-
-landcover_pca_data <- all_dat_attributes %>%
-  select(site_no, site_name, all_of(landcover_vars)) %>%
-  drop_na()
-
-landcover_pca <- prcomp(
-  landcover_pca_data %>%
-    select(-site_no, -site_name),
+    select(all_of(landcover_vars)),
   center = TRUE,
   scale. = TRUE
 )
 
 summary(landcover_pca)
 
+# Verify that centering and scaling were applied
+landcover_pca$center
+landcover_pca$scale
+
+# Optional numerical confirmation:
+# standardized variables should have means near 0 and SDs near 1
+scaled_pca_inputs <- scale(
+  landcover_pca_data %>%
+    select(all_of(landcover_vars)),
+  center = landcover_pca$center,
+  scale = landcover_pca$scale
+)
+
+scaled_input_check <- tibble(
+  variable = colnames(scaled_pca_inputs),
+  scaled_mean = colMeans(scaled_pca_inputs),
+  scaled_sd = apply(scaled_pca_inputs, 2, sd)
+)
+
+scaled_input_check
+
+# =============================================================================
+# Variance explained
+# =============================================================================
+
 variance_explained <- tibble(
-  PC = paste0("PC", 1:length(landcover_pca$sdev)),
-  Variance = landcover_pca$sdev^2 /
-    sum(landcover_pca$sdev^2)
+  PC = paste0("PC", seq_along(landcover_pca$sdev)),
+  variance_proportion =
+    landcover_pca$sdev^2 / sum(landcover_pca$sdev^2),
+  variance_percent =
+    100 * variance_proportion,
+  cumulative_percent =
+    100 * cumsum(variance_proportion)
 )
 
 variance_explained
 
+pc1_percent <- variance_explained$variance_percent[1]
+pc2_percent <- variance_explained$variance_percent[2]
+
+# =============================================================================
+# PCA loadings
+# =============================================================================
 
 loadings <- landcover_pca$rotation %>%
   as.data.frame() %>%
-  rownames_to_column("Variable")
+  rownames_to_column("variable")
 
 loadings
 
+# =============================================================================
+# Site scores with latitude and state metadata
+# =============================================================================
+
 site_scores <- landcover_pca$x %>%
   as.data.frame() %>%
-  mutate(
-    site_no = landcover_pca_data$site_no,
-    site_name = landcover_pca_data$site_name
+  bind_cols(
+    landcover_pca_data %>%
+      select(site_no, site_name, state_cd, lat)
   )
 
-all_dat_attributes <- left_join(
-  all_dat_attributes,
+# Create one label position for each state
+state_labels <- site_scores %>%
+  filter(
+    !is.na(state_cd),
+    !is.na(PC1),
+    !is.na(PC2)
+  ) %>%
+  group_by(state_cd) %>%
+  summarise(
+    PC1 = median(PC1, na.rm = TRUE),
+    PC2 = median(PC2, na.rm = TRUE),
+    n_sites = n(),
+    .groups = "drop"
+  )
+
+# States need at least three sites for a meaningful ellipse
+states_for_ellipses <- state_labels %>%
+  filter(n_sites >= 3) %>%
+  pull(state_cd)
+
+# =============================================================================
+# PCA plot
+# =============================================================================
+
+landcover_pca_plot <- ggplot(
   site_scores,
-  by = c("site_no", "site_name")
+  aes(
+    x = PC1,
+    y = PC2
+  )
+) +
+  # State grouping ellipses
+  stat_ellipse(
+    data = site_scores %>%
+      filter(
+        !is.na(state_cd),
+        state_cd %in% states_for_ellipses
+      ),
+    aes(
+      group = state_cd,
+      linetype = state_cd
+    ),
+    type = "norm",
+    level = 0.80,
+    linewidth = 0.7,
+    show.legend = FALSE
+  ) +
+  # Sites colored by latitude
+  geom_point(
+    aes(color = lat),
+    size = 3,
+    alpha = 0.8
+  ) +
+  # One grouped label for each state
+  geom_label_repel(
+    data = state_labels,
+    aes(
+      x = PC1,
+      y = PC2,
+      label = state_cd
+    ),
+    inherit.aes = FALSE,
+    fontface = "bold",
+    size = 4,
+    box.padding = 0.6,
+    point.padding = 0.4,
+    min.segment.length = 0,
+    seed = 123
+  ) +
+  scale_color_viridis_c(
+    option = "viridis",
+    name = "Latitude (°N)",
+    na.value = "grey70"
+  ) +
+  labs(
+    x = paste0("PC1: developed to forest (", round(pc1_percent, 1), "%)"),
+    y = paste0("PC2: shrub to ag. (", round(pc2_percent, 1), "%)"),
+    title = "PCA of land-cover"
+  ) +
+  coord_equal() +
+  theme_classic() +
+  theme(
+    legend.position = "right",
+    plot.title.position = "plot"
+  )
+
+landcover_pca_plot
+
+
+# ggsave(
+#   filename = "PCA_landcover.png",
+#   plot = landcover_pca_plot,
+#   width = 10,
+#   height = 7,
+#   dpi = 300
+# )
+
+
+## =================================
+library(tidyverse)
+library(ggrepel)
+
+
+
+# =============================================================================
+# Basin and precipitation variables used in the PCA
+# =============================================================================
+
+basin_pca_vars <- c(
+  "local_catchment_area_km2",
+  "local_catchment_slope_pct",
+  "local_mean_elevation_m",
+  "local_min_elevation_m",
+  "local_max_elevation_m",
+  "stream_slope_pct",
+  "stream_length_km",
+  "total_upstream_annual_precip_mm"
 )
 
-library(ggplot2)
+# Check that all requested columns exist
+missing_vars <- setdiff(
+  basin_pca_vars,
+  names(all_dat_attributes)
+)
 
-ggplot(site_scores,
-       aes(PC1, PC2,
-           label = site_no)) +
-  geom_point(size = 3) +
-  ggrepel::geom_text_repel(size = 3) +
+if (length(missing_vars) > 0) {
+  stop(
+    "These PCA variables are missing from all_dat_attributes: ",
+    paste(missing_vars, collapse = ", ")
+  )
+}
+
+# =============================================================================
+# Prepare PCA data
+# =============================================================================
+
+basin_pca_data <- all_dat_attributes %>%
+  select(
+    site_no,
+    site_name,
+    state_cd,
+    lat,
+    all_of(basin_pca_vars)
+  ) %>%
+  mutate(
+    site_no = as.character(site_no),
+    state_cd = as.factor(state_cd),
+    lat = as.numeric(lat)
+  )
+
+# Confirm that all PCA inputs are numeric
+non_numeric_vars <- basin_pca_data %>%
+  select(all_of(basin_pca_vars)) %>%
+  select(where(~ !is.numeric(.x))) %>%
+  names()
+
+if (length(non_numeric_vars) > 0) {
+  stop(
+    "These PCA variables are not numeric: ",
+    paste(non_numeric_vars, collapse = ", ")
+  )
+}
+
+# Remove rows missing any PCA input
+basin_pca_data <- basin_pca_data %>%
+  filter(
+    if_all(
+      all_of(basin_pca_vars),
+      ~ is.finite(.x)
+    )
+  )
+
+# Report how many sites remain
+message(
+  nrow(basin_pca_data),
+  " sites have complete basin and precipitation data."
+)
+
+# =============================================================================
+# Check for zero-variance variables
+# =============================================================================
+
+variable_checks <- basin_pca_data %>%
+  summarise(
+    across(
+      all_of(basin_pca_vars),
+      list(
+        mean = ~ mean(.x, na.rm = TRUE),
+        sd = ~ sd(.x, na.rm = TRUE),
+        min = ~ min(.x, na.rm = TRUE),
+        max = ~ max(.x, na.rm = TRUE)
+      )
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = c("variable", ".value"),
+    names_pattern = "^(.*)_(mean|sd|min|max)$"
+  )
+
+variable_checks
+
+zero_variance_vars <- variable_checks %>%
+  filter(is.na(sd) | sd == 0) %>%
+  pull(variable)
+
+if (length(zero_variance_vars) > 0) {
+  warning(
+    "Removing zero-variance variables: ",
+    paste(zero_variance_vars, collapse = ", ")
+  )
+}
+
+basin_pca_vars_used <- setdiff(
+  basin_pca_vars,
+  zero_variance_vars
+)
+
+# =============================================================================
+# Run centered and scaled PCA
+# =============================================================================
+
+basin_pca <- prcomp(
+  basin_pca_data %>%
+    select(all_of(basin_pca_vars_used)),
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(basin_pca)
+
+
+# Variance explained by each component
+basin_variance_explained <- tibble(
+  PC = paste0("PC", seq_along(basin_pca$sdev)),
+  variance_proportion =
+    basin_pca$sdev^2 / sum(basin_pca$sdev^2),
+  variance_percent =
+    100 * variance_proportion,
+  cumulative_percent =
+    100 * cumsum(variance_proportion)
+)
+
+basin_variance_explained
+
+# Variable loadings
+basin_loadings <- basin_pca$rotation %>%
+  as.data.frame() %>%
+  rownames_to_column("variable")
+
+basin_loadings %>%
+  select(variable, PC1, PC2) %>%
+  arrange(desc(abs(PC1)))
+
+# Site-level PCA scores
+basin_site_scores <- basin_pca$x %>%
+  as.data.frame() %>%
+  bind_cols(
+    basin_pca_data %>%
+      select(site_no, site_name, state_cd, lat)
+  )
+
+
+pc1_percent <- basin_variance_explained$variance_percent[1]
+pc2_percent <- basin_variance_explained$variance_percent[2]
+
+state_labels <- basin_site_scores %>%
+  filter(
+    !is.na(state_cd),
+    is.finite(PC1),
+    is.finite(PC2)
+  ) %>%
+  group_by(state_cd) %>%
+  summarise(
+    PC1 = median(PC1),
+    PC2 = median(PC2),
+    n_sites = n(),
+    .groups = "drop"
+  )
+
+states_for_ellipses <- state_labels %>%
+  filter(n_sites >= 3) %>%
+  pull(state_cd)
+
+basin_pca_plot <- ggplot(
+  basin_site_scores,
+  aes(x = PC1, y = PC2)
+) +
+  stat_ellipse(
+    data = basin_site_scores %>%
+      filter(
+        !is.na(state_cd),
+        state_cd %in% states_for_ellipses
+      ),
+    aes(
+      group = state_cd,
+      linetype = state_cd
+    ),
+    type = "norm",
+    level = 0.80,
+    linewidth = 0.7,
+    show.legend = FALSE
+  ) +
+  geom_point(
+    aes(color = lat),
+    size = 3,
+    alpha = 0.8
+  ) +
+  geom_label_repel(
+    data = state_labels,
+    aes(
+      x = PC1,
+      y = PC2,
+      label = state_cd
+    ),
+    inherit.aes = FALSE,
+    fontface = "bold",
+    size = 4,
+    min.segment.length = 0,
+    seed = 123
+  ) +
+  scale_color_viridis_c(
+    option = "viridis",
+    name = "Latitude (°N)",
+    na.value = "grey70"
+  ) +
+  labs(
+    x = paste0("PC1:low and dry to high and wet basins (", round(pc1_percent, 1), "%)"),
+    y = paste0("PC2: small to large basins (", round(pc2_percent, 1), "%)"),
+    title = "Basin and precipitation attributes"
+  ) +
+  coord_equal() +
   theme_classic()
 
+basin_pca_plot
 
-readr::write_csv(
-  all_dat_attributes,
-  "USGS_uv_sites_attributes.csv"
+ggsave(
+  filename = "PCA_basin.png",
+  plot = basin_pca_plot,
+  width = 10,
+  height = 7,
+  dpi = 300
 )
