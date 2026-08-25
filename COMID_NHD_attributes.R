@@ -154,7 +154,9 @@ get_comid_from_coordinates <- function(lon, lat) {
 # =============================================================================
 
 
-sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/site_meta/USGS_uv_summary.csv")
+sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/Final_stream_sites.csv")
+
+str(sites)
 
 sites <- sites %>%
   mutate(
