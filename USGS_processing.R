@@ -965,3 +965,124 @@ p_all
 # )
 
 
+library(dataRetrieval)
+library(dplyr)
+library(purrr)
+library(lubridate)
+### 
+site_sum_ <- read.csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/data/USGS_agg_daily_param.csv")
+
+unique_sites <- site_sum_ %>%
+  distinct(site_no) %>%
+  mutate(
+    # Restore standard 8-digit USGS site number
+    site_no = sprintf("%08d", as.integer(site_no))
+  ) %>%
+  pull(site_no)
+
+length(unique_sites)
+head(unique_sites)
+
+
+site_record_summary <- site_sum_ %>%
+  mutate(
+    site_no = sprintf("%08d", as.integer(site_no)),
+    date = as.Date(date)
+  ) %>%
+  filter(clean_day == TRUE) %>%
+  group_by(site_no) %>%
+  summarise(
+    clean_start = min(date, na.rm = TRUE),
+    clean_end   = max(date, na.rm = TRUE),
+    n_clean_days = n(),
+    .groups = "drop"
+  )
+
+site_record_summary
+
+
+# -----------------------------------------------------------------------------
+# 2. Query USGS metadata
+# -----------------------------------------------------------------------------
+
+CHUNK_SIZE <- 50
+
+site_chunks <- split(
+  unique_sites,
+  ceiling(seq_along(unique_sites) / CHUNK_SIZE)
+)
+
+fetch_site_meta <- function(sites) {
+  
+  message(
+    "Fetching metadata for ",
+    length(sites),
+    " sites..."
+  )
+  
+  tryCatch(
+    whatNWISsites(
+      siteNumber = sites
+    ),
+    error = function(e) {
+      message("  [WARN] metadata request failed: ", e$message)
+      NULL
+    }
+  )
+}
+
+site_meta_raw <- map_dfr(
+  site_chunks,
+  fetch_site_meta
+)
+
+nrow(site_meta_raw)
+names(site_meta_raw)
+
+site_meta <- site_meta_raw %>%
+  distinct(site_no, .keep_all = TRUE) %>%
+  transmute(
+    site_no   = site_no,
+    site_name = station_nm,
+    state_cd  = state_cd,
+    lat       = dec_lat_va,
+    lon       = dec_long_va
+  )
+
+
+site_meta_summary <- site_record_summary %>%
+  left_join(
+    site_meta,
+    by = "site_no"
+  ) %>%
+  select(
+    site_no,
+    site_name,
+    state_cd,
+    lat,
+    lon,
+    clean_start,
+    clean_end,
+    n_clean_days
+  )
+
+site_meta_summary
+
+
+
+
+
+
+
+
+
+
+#########################
+readr::write_csv(
+  site_meta_summary,
+  "Final_stream_sites.csv"
+)
+
+
+
+

@@ -7,53 +7,157 @@ library(nhdplusTools)
 # =============================================================================
 # Helper functions
 # =============================================================================
+# 
+# # Read an NHDPlus attribute file while preserving original column names
+# read_nhd_attribute <- function(filename) {
+#   
+#   filepath <- file.path(inputDir, filename)
+#   
+#   if (!file.exists(filepath)) {
+#     stop("File not found: ", filepath)
+#   }
+#   
+#   read.csv(
+#     filepath,
+#     check.names = FALSE,
+#     stringsAsFactors = FALSE
+#   )
+# }
+# 
+# 
+# # Find the first matching column name from a set of possible names
+# find_column <- function(data, possible_names) {
+#   
+#   matched <- possible_names[possible_names %in% names(data)]
+#   
+#   if (length(matched) == 0) {
+#     return(NA_character_)
+#   }
+#   
+#   matched[[1]]
+# }
+# 
+# 
+# # Convert COMID values to a consistent type before joining
+# standardize_comid <- function(data) {
+#   
+#   if (!"COMID" %in% names(data)) {
+#     stop("The supplied data frame does not contain a COMID column.")
+#   }
+#   
+#   data %>%
+#     mutate(COMID = as.character(COMID))
+# }
+# 
+# 
+# # Safely retrieve a COMID from an NWIS site
+# get_comid_from_nwis <- function(site_no) {
+#   
+#   site_no <- as.character(site_no)
+#   
+#   result <- tryCatch(
+#     {
+#       nhdplusTools::discover_nhdplus_id(
+#         nldi_feature = list(
+#           featureSource = "nwissite",
+#           featureID = paste0("USGS-", site_no)
+#         )
+#       )
+#     },
+#     error = function(e) {
+#       message(
+#         "Direct NWIS lookup failed for site ",
+#         site_no,
+#         ": ",
+#         conditionMessage(e)
+#       )
+#       
+#       NA
+#     }
+#   )
+#   
+#   # discover_nhdplus_id() may return a number, vector, or data frame,
+#   # depending on the package version and lookup method.
+#   if (length(result) == 0 || all(is.na(result))) {
+#     return(NA_character_)
+#   }
+#   
+#   if (is.data.frame(result)) {
+#     
+#     comid_col <- find_column(
+#       result,
+#       c("comid", "COMID", "nhdplus_comid", "identifier")
+#     )
+#     
+#     if (is.na(comid_col)) {
+#       return(NA_character_)
+#     }
+#     
+#     return(as.character(result[[comid_col]][1]))
+#   }
+#   
+#   as.character(result[[1]])
+# }
+# 
+# 
+# # Coordinate-based fallback for sites that fail the NWIS lookup
+# get_comid_from_coordinates <- function(lon, lat) {
+#   
+#   if (is.na(lon) || is.na(lat)) {
+#     return(NA_character_)
+#   }
+#   
+#   result <- tryCatch(
+#     {
+#       point <- sf::st_sfc(
+#         sf::st_point(c(as.numeric(lon), as.numeric(lat))),
+#         crs = 4326
+#       )
+#       
+#       nhdplusTools::discover_nhdplus_id(point)
+#     },
+#     error = function(e) {
+#       message(
+#         "Coordinate lookup failed at ",
+#         lon,
+#         ", ",
+#         lat,
+#         ": ",
+#         conditionMessage(e)
+#       )
+#       
+#       NA
+#     }
+#   )
+#   
+#   if (length(result) == 0 || all(is.na(result))) {
+#     return(NA_character_)
+#   }
+#   
+#   if (is.data.frame(result)) {
+#     
+#     comid_col <- find_column(
+#       result,
+#       c("comid", "COMID", "nhdplus_comid", "identifier")
+#     )
+#     
+#     if (is.na(comid_col)) {
+#       return(NA_character_)
+#     }
+#     
+#     return(as.character(result[[comid_col]][1]))
+#   }
+#   
+#   as.character(result[[1]])
+# }
 
-# Read an NHDPlus attribute file while preserving original column names
-read_nhd_attribute <- function(filename) {
-  
-  filepath <- file.path(inputDir, filename)
-  
-  if (!file.exists(filepath)) {
-    stop("File not found: ", filepath)
-  }
-  
-  read.csv(
-    filepath,
-    check.names = FALSE,
-    stringsAsFactors = FALSE
-  )
-}
+# =============================================================================
 
-
-# Find the first matching column name from a set of possible names
-find_column <- function(data, possible_names) {
-  
-  matched <- possible_names[possible_names %in% names(data)]
-  
-  if (length(matched) == 0) {
-    return(NA_character_)
-  }
-  
-  matched[[1]]
-}
-
-
-# Convert COMID values to a consistent type before joining
-standardize_comid <- function(data) {
-  
-  if (!"COMID" %in% names(data)) {
-    stop("The supplied data frame does not contain a COMID column.")
-  }
-  
-  data %>%
-    mutate(COMID = as.character(COMID))
-}
-
-
-# Safely retrieve a COMID from an NWIS site
 get_comid_from_nwis <- function(site_no) {
   
   site_no <- as.character(site_no)
+  
+  message("Trying USGS site: ", site_no)
   
   result <- tryCatch(
     {
@@ -64,21 +168,22 @@ get_comid_from_nwis <- function(site_no) {
         )
       )
     },
+    
     error = function(e) {
+      
       message(
-        "Direct NWIS lookup failed for site ",
+        "  FAILED: ",
         site_no,
-        ": ",
+        " | ",
         conditionMessage(e)
       )
       
-      NA
+      return(NA_character_)
     }
   )
   
-  # discover_nhdplus_id() may return a number, vector, or data frame,
-  # depending on the package version and lookup method.
   if (length(result) == 0 || all(is.na(result))) {
+    message("  No COMID returned: ", site_no)
     return(NA_character_)
   }
   
@@ -86,87 +191,65 @@ get_comid_from_nwis <- function(site_no) {
     
     comid_col <- find_column(
       result,
-      c("comid", "COMID", "nhdplus_comid", "identifier")
+      c(
+        "comid",
+        "COMID",
+        "nhdplus_comid",
+        "identifier"
+      )
     )
     
     if (is.na(comid_col)) {
+      message("  Response contained no COMID column: ", site_no)
       return(NA_character_)
     }
     
-    return(as.character(result[[comid_col]][1]))
+    result <- as.character(
+      result[[comid_col]][1]
+    )
+    
+  } else {
+    
+    result <- as.character(result[[1]])
   }
   
-  as.character(result[[1]])
-}
-
-
-# Coordinate-based fallback for sites that fail the NWIS lookup
-get_comid_from_coordinates <- function(lon, lat) {
-  
-  if (is.na(lon) || is.na(lat)) {
-    return(NA_character_)
-  }
-  
-  result <- tryCatch(
-    {
-      point <- sf::st_sfc(
-        sf::st_point(c(as.numeric(lon), as.numeric(lat))),
-        crs = 4326
-      )
-      
-      nhdplusTools::discover_nhdplus_id(point)
-    },
-    error = function(e) {
-      message(
-        "Coordinate lookup failed at ",
-        lon,
-        ", ",
-        lat,
-        ": ",
-        conditionMessage(e)
-      )
-      
-      NA
-    }
+  message(
+    "  Success: ",
+    site_no,
+    " -> COMID ",
+    result
   )
   
-  if (length(result) == 0 || all(is.na(result))) {
-    return(NA_character_)
-  }
-  
-  if (is.data.frame(result)) {
-    
-    comid_col <- find_column(
-      result,
-      c("comid", "COMID", "nhdplus_comid", "identifier")
-    )
-    
-    if (is.na(comid_col)) {
-      return(NA_character_)
-    }
-    
-    return(as.character(result[[comid_col]][1]))
-  }
-  
-  as.character(result[[1]])
+  result
 }
 
-# =============================================================================
+##---
 
+sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/post-fire-stream-water-quality-ml/Final_stream_sites.csv")
 
-sites <- read_csv("/Users/kellyloria/Documents/DRI/Stream_WQ_predictions/Final_stream_sites.csv")
-
-str(sites)
-
-sites <- sites %>%
+sites_mod <- sites %>%
   mutate(
-    COMID = map_int(site_no, \(x)
-                    discover_nhdplus_id(
-                      nldi_feature = list(
-                        featureSource = "nwissite",
-                        featureID = paste0("USGS-", x)
-                      )
-                    ))
+    site_no = as.character(site_no),
+    
+    # Convert valid numeric-looking IDs to 8-digit USGS IDs
+    site_no_clean = if_else(
+      is.na(site_no) | site_no == "NA" | site_no == "",
+      NA_character_,
+      sprintf("%08d", as.integer(site_no))
+    ),
+    
+    COMID = map_chr(
+      site_no_clean,
+      \(x) {
+        
+        # Skip missing site numbers
+        if (is.na(x)) {
+          return(NA_character_)
+        }
+        
+        get_comid_from_nwis(x)
+      }
+    )
   )
 
 
@@ -177,8 +260,8 @@ inputDir <- "/Users/kellyloria/Documents/UNR/Course work/Fall2020Projects/NHD_To
 # Retrieve COMIDs
 # =============================================================================
 
-# First try direct NLDI lookup using the USGS gage ID
-dat <- sites %>%
+# First  direct NLDI lookup using the USGS gage ID
+dat <- sites_mod %>%
   mutate(
     COMID_nwis = map_chr(
       site_no,
@@ -187,18 +270,6 @@ dat <- sites %>%
   )
 
 
-# Use coordinates when the direct USGS lookup does not return a COMID
-dat <- dat %>%
-  mutate(
-    COMID_coordinates = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates
-    ),
-    COMID = coalesce(
-      COMID_nwis,
-      COMID_coordinates
-    )
-  )
 
 
 # Examine COMID lookup success
@@ -209,7 +280,7 @@ dat %>%
 
 
 # Review sites that did not receive a COMID
-sites_without_comid <- sites %>%
+sites_without_comid <- sites_mod %>%
   filter(is.na(COMID)) 
 
 print(sites_without_comid)
@@ -217,24 +288,26 @@ print(sites_without_comid)
 
 
 # Use coordinates when the direct USGS lookup does not return a COMID
-dat_WCI <- sites_without_comid %>%
-  mutate(
-    COMID_nwis = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates),
-    COMID_coordinates = pmap_chr(
-      list(lon, lat),
-      get_comid_from_coordinates
-    ))
+## Warming - takes a long time to run*
 
+# dat_WCI <- sites_without_comid %>%
+#   mutate(
+#     COMID_nwis = pmap_chr(
+#       list(lon, lat),
+#       get_comid_from_coordinates),
+#     COMID_coordinates = pmap_chr(
+#       list(lon, lat),
+#       get_comid_from_coordinates
+#     ))
 
-all_dat <- rbind(dat, dat_WCI)
-
-all_dat <- all_dat %>%
-  mutate(
-    COMID = coalesce(COMID_nwis, COMID_coordinates),
-    COMID = as.character(COMID)
-  )
+# 
+# all_dat <- rbind(dat, dat_WCI)
+# 
+# all_dat <- all_dat %>%
+#   mutate(
+#     COMID = coalesce(COMID_nwis, COMID_coordinates),
+#     COMID = as.character(COMID)
+#   )
 
 
 library(tidyverse)
@@ -244,7 +317,7 @@ inputDir <- paste0(
   "Fall2020Projects/NHD_Tools/NHD_AttributeFiles"
 )
 
-dat <- all_dat %>%
+dat <- dat %>%
   mutate(
     site_no = as.character(site_no),
     COMID = coalesce(
@@ -270,6 +343,8 @@ dat %>%
 # Olson geology
 # =============================================================================
 
+# link: https://www.sciencebase.gov/catalog/item/5703e35be4b0328dcb825562
+
 olson_attributes <- read.csv(
   file.path(inputDir, "OLSON_CAT_CONUS.TXT"),
   check.names = FALSE,
@@ -290,6 +365,8 @@ olson_attributes <- read.csv(
 # =============================================================================
 # Generalized geology
 # =============================================================================
+
+# link: https://www.sciencebase.gov/catalog/item/5703f6b5e4b0328dcb826d06
 
 geology_attributes <- read.csv(
   file.path(inputDir, "BUSHREED_ACC_CONUS.txt"),
@@ -318,6 +395,8 @@ geology_attributes <- read.csv(
 # Precipitation
 # =============================================================================
 
+# Link: https://www.sciencebase.gov/catalog/item/57bf5c07e4b0f2f0ceb75b1b
+
 precip_attributes <- read.csv(
   file.path(inputDir, "PPT2015_ANN_CONUS.txt"),
   check.names = FALSE,
@@ -341,6 +420,8 @@ precip_attributes <- read.csv(
 # =============================================================================
 # Basin characteristics
 # =============================================================================
+
+# Link : https://www.sciencebase.gov/catalog/item/57976a0ce4b021cadec97890
 
 basin_attributes <- read.csv(
   file.path(inputDir, "BASIN_CHAR_CAT_CONUS.TXT"),
@@ -378,6 +459,8 @@ basin_attributes <- read.csv(
 # Bedrock permeability
 # =============================================================================
 
+#  https://www.sciencebase.gov/catalog/item/57867c33e4b0e02680c14fff
+
 bedperm_attributes <- read.csv(
   file.path(inputDir, "BEDPERM_ACC_CONUS.TXT"),
   check.names = FALSE,
@@ -398,6 +481,8 @@ bedperm_attributes <- read.csv(
 # =============================================================================
 # Baseflow index
 # =============================================================================
+
+# link : https://www.sciencebase.gov/catalog/item/5669a8e3e4b08895842a1d4f
 
 bfi_raw <- read.csv(
   file.path(inputDir, "BFI_CONUS.txt"),
@@ -424,8 +509,10 @@ bfi_attributes <- bfi_raw %>%
 
 
 # =============================================================================
-# Canopy cover within 100-m stream buffer
+# Impervious surface in canopy cover within 100-m stream buffer
 # =============================================================================
+
+# https://www.sciencebase.gov/catalog/item/57057499e4b0d4e2b7571a8d
 
 canopy_raw <- read.csv(
   file.path(inputDir, "CNPY11_BUFF100_CONUS.txt"),
@@ -458,6 +545,8 @@ canopy_attributes <- canopy_raw %>%
 # NLCD 2016 accumulated upstream land cover
 # =============================================================================
 
+# link https://www.sciencebase.gov/catalog/item/5d66b3b6e4b0c4f70cefb11d
+
 nlcd_raw <- read.csv(
   file.path(inputDir, "NLCD16_ACC_CONUS.TXT"),
   check.names = FALSE,
@@ -485,6 +574,9 @@ nlcd_attributes <- nlcd_raw %>%
 # =============================================================================
 # Road density
 # =============================================================================
+
+# link https://www.sciencebase.gov/catalog/item/5728f746e4b0b13d3918aa1e 
+# name changed to 
 
 road_raw <- read.csv(
   file.path(inputDir, "ROAD_DENS_CAT_CONUS.txt"),
@@ -1230,10 +1322,28 @@ basin_pca_plot <- ggplot(
 
 basin_pca_plot
 
-ggsave(
-  filename = "PCA_basin.png",
-  plot = basin_pca_plot,
-  width = 10,
-  height = 7,
-  dpi = 300
+# ggsave(
+#   filename = "PCA_basin.png",
+#   plot = basin_pca_plot,
+#   width = 10,
+#   height = 7,
+#   dpi = 300
+# )
+
+###
+library(dplyr)
+library(readr)
+
+all_dat_attributes_clean <- all_dat_attributes %>%
+  select(
+    -matches("^road_CAT_S")
+  )
+
+# Confirm the total road density column is still present
+"road_CAT_TOTAL_ROAD_DENS" %in% names(all_dat_attributes_clean)
+
+# Save to CSV
+write_csv(
+  all_dat_attributes_clean,
+  "all_dat_attributes_clean.csv"
 )
